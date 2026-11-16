@@ -78,8 +78,8 @@ public struct KeyComparisonQualifier : Qualifier, Equatable {
   }
 
   public func appendToStringRepresentation(_ ms: inout String) {
-    ms += leftKeyExpr.key
+    leftKeyExpr.appendToStringRepresentation(&ms)
     ms += " \(operation.stringRepresentation) "
-    ms += rightKeyExpr.key
+    rightKeyExpr.appendToStringRepresentation(&ms)
   }
 }

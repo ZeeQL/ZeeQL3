@@ -175,7 +175,7 @@ public struct KeyValueQualifier : Qualifier, Equatable {
   }
 
   public func appendToStringRepresentation(_ ms: inout String) {
-    ms += keyExpr.key
+    keyExpr.appendToStringRepresentation(&ms)
     
     switch ( value, operation ) {
       case ( nil, .equalTo ):    ms += " IS NULL";     return

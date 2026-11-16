@@ -23,7 +23,7 @@
  * - ``KeyPath``
  */
 public protocol Key : Expression, ExpressionEvaluation, EquatableType,
-                      CustomStringConvertible
+                      CustomStringConvertible, SmartDescription
 {
   
   var key : String { get }
@@ -31,6 +31,11 @@ public protocol Key : Expression, ExpressionEvaluation, EquatableType,
   // MARK: - building keys
   
   func append(_ key: Key) -> Key
+  
+  // MARK: - representation
+  
+  /// ``QualifierParser`` parsable string (i.e. not the description!)
+  func appendToStringRepresentation(_ ms: inout String)
 }
 
 public protocol TypedKey<T>: Key {
@@ -52,6 +57,20 @@ public extension Key {
   
   
   // TODO: Add convenience methods
+
+
+  // MARK: - Strings
+
+  @inlinable
+  func appendToStringRepresentation(_ ms: inout String) { ms += key }
+
+  /// The key the way it is written in a qualifier string.
+  @inlinable
+  var stringRepresentation : String {
+    var ms = ""
+    appendToStringRepresentation(&ms)
+    return ms
+  }
 
   
   // MARK: - Equality
@@ -107,14 +126,15 @@ public struct KeyPath : Key, Equatable {
     guard lhs.keys.count == rhs.keys.count else { return false }
     return lhs.key == rhs.key
   }
-
-  public var description : String {
-    return "<KeyPath: \(key)>"
-  }
 }
 
 public extension Key {
-  var description : String { return "<Key: \(key)>" }
+
+  /// Appends the string representation, e.g. `<StringKey firstname>`.
+  func appendToDescription(_ ms: inout String) {
+    ms += " "
+    appendToStringRepresentation(&ms)
+  }
 }
 
 extension StringKey : ExpressibleByStringLiteral {
