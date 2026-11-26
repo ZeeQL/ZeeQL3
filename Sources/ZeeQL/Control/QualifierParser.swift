@@ -126,7 +126,28 @@ public struct QualifierParser {
   public enum ParserError: Swift.Error, Equatable, CustomStringConvertible {
 
     case emptyInput(string: String)
-    case invalidSyntax(reason: String, position: Int, string: String)
+    case invalidSyntax(reason: Reason, position: Int, string: String)
+
+    public enum Reason: Equatable {
+      case expectedQualifier(after: String?)
+      case unexpectedTrailingInput
+      case expectedValue(operation: String, key: String)
+      case expectedVariableName
+      case missingClosingParenthesis
+      case expectedCompoundOperator
+      case unknownCompoundOperator(String)
+      case expectedCastType
+      case expectedCastValue
+      case unclosedString(quote: Character)
+      case unfinishedEscape
+      case unsupportedEscape(Character)
+      case invalidNumber(String)
+      case missingFormatSpecification
+      case unknownFormatSpecification(String)
+      case missingArgument
+      case missingKeyArgument
+      case unsupported(String)
+    }
 
     public var string: String {
       switch self {
@@ -187,11 +208,11 @@ public struct QualifierParser {
   private mutating func parse() throws -> Qualifier {
     guard skipSpaces() else { throw ParserError.emptyInput(string: string) }
     guard let qualifier = try parseCompoundQualifier() else {
-      throw parseError("expected qualifier")
+      throw parseError(.expectedQualifier(after: nil))
     }
     _ = skipSpaces()
     guard idx == string.endIndex else {
-      throw parseError("unexpected trailing input")
+      throw parseError(.unexpectedTrailingInput)
     }
     return qualifier
   }
@@ -219,7 +240,7 @@ public struct QualifierParser {
   
   mutating func nextNonNullStringArgument(_ _pat: String) throws -> String? {
     guard currentArgument < args.count else {
-      throw parseError("more format patterns than arguments")
+      throw parseError(.missingArgument)
     }
     let arg = args[currentArgument]
     currentArgument += 1 /* consume */
@@ -233,10 +254,10 @@ public struct QualifierParser {
         else             { return "nil"    }
       
       case "%":
-        throw parseError("not yet supported: %%")
+        throw parseError(.unsupported("%%"))
       
       default:
-        throw parseError("unknown string format specification: \(_pat)")
+        throw parseError(.unknownFormatSpecification(_pat))
     }
   }
   
@@ -321,9 +342,7 @@ public struct QualifierParser {
     /* and finally the right hand side (either id or value) */
 
     guard skipSpaces() else {
-      throw parseError(
-        "expected value/id after identifier and operation " +
-        "(op=\(operation), id=\(id))")
+      throw parseError(.expectedValue(operation: operation, key: id))
     }
     
     /* process variables ($name) */
@@ -332,7 +351,7 @@ public struct QualifierParser {
       idx = string.index(after: idx) // consume $
       
       guard let varId = parseIdentifier(onlyBreakOnSpace: false) else {
-        throw parseError("expected variable identifier after '$'?!")
+        throw parseError(.expectedVariableName)
       }
       
       let op = ComparisonOperation(string: operation)
@@ -348,7 +367,7 @@ public struct QualifierParser {
       idx = string.index(after: idx) // consume %
 
       guard idx < string.endIndex else {
-        throw parseError("missing format specification after '%'")
+        throw parseError(.missingFormatSpecification)
       }
       let fspec = string[idx]
       idx = string.index(after: idx) // consume format spec char
@@ -356,7 +375,7 @@ public struct QualifierParser {
       /* retrieve argument */
       
       guard currentArgument < args.count else {
-        throw parseError("more format patterns than arguments")
+        throw parseError(.missingArgument)
       }
       let arg = args[currentArgument]
       currentArgument += 1 /* consume */
@@ -411,14 +430,13 @@ public struct QualifierParser {
             return KeyComparisonQualifier(id, operation, "\(arg)") // hm
           }
           else {
-            throw parseError(
-              "Argument for %K pattern is nil, needs to be a key!")
+            throw parseError(.missingKeyArgument)
           }
         
         case "%":
-          throw parseError("not yet supported: %%")
+          throw parseError(.unsupported("%%"))
         default:
-          throw parseError("unknown format specification: %\(fspec)")
+          throw parseError(.unknownFormatSpecification("%\(fspec)"))
       }
     }
     
@@ -435,7 +453,7 @@ public struct QualifierParser {
     /* process identifiers */
     
     guard let rhs = parseIdentifier(onlyBreakOnSpace: false) else {
-      throw parseError("expected value/id after identifier and operation?!")
+      throw parseError(.expectedValue(operation: operation, key: id))
     }
     
     return KeyComparisonQualifier(id, operation, rhs)
@@ -444,7 +462,9 @@ public struct QualifierParser {
   mutating func parseNotQualifier() throws -> Qualifier? {
     guard consumeIfMatch(TOK_NOT) else { return nil }
     
-    guard skipSpaces() else { throw parseError("missing qualifier after NOT!") }
+    guard skipSpaces() else {
+      throw parseError(.expectedQualifier(after: "NOT"))
+    }
     
     guard let q = try parseOneQualifier() else { return nil }
     return q.not
@@ -454,7 +474,7 @@ public struct QualifierParser {
     guard consumeIfMatch("(") else { return nil } /* not in parenthesis */
     
     guard skipSpaces() else {
-      throw parseError("missing closing parenthesis!")
+      throw parseError(.missingClosingParenthesis)
     }
     
     /* parse qualifier */
@@ -462,7 +482,7 @@ public struct QualifierParser {
     
     _ = skipSpaces()
     guard consumeIfMatch(")") else {
-      throw parseError("missing closing parenthesis!")
+      throw parseError(.missingClosingParenthesis)
     }
     
     return q
@@ -486,7 +506,7 @@ public struct QualifierParser {
 
       guard var compoundOperator = parseIdentifier(onlyBreakOnSpace: false) else
       {
-        throw parseError("could not parse compound operator, index: \(idx)")
+        throw parseError(.expectedCompoundOperator)
       }
       if compoundOperator.count > 1 && compoundOperator.hasPrefix("%") {
         guard let value = try nextNonNullStringArgument(compoundOperator) else {
@@ -500,7 +520,7 @@ public struct QualifierParser {
         case STOK_AND: precedence = 2
         case STOK_OR:  precedence = 1
         default:
-          throw parseError("unknown compound operator: \(compoundOperator)")
+          throw parseError(.unknownCompoundOperator(compoundOperator))
       }
       if precedence != minimumPrecedence {
         idx = operatorStart
@@ -509,8 +529,7 @@ public struct QualifierParser {
       }
 
       guard skipSpaces() else {
-        throw parseError("expected another qualifier after compound operator " +
-                         "(op='\(compoundOperator)')")
+        throw parseError(.expectedQualifier(after: compoundOperator))
       }
       guard let rhs =
         try parseCompoundQualifier(minimumPrecedence: precedence + 1)
@@ -567,7 +586,7 @@ public struct QualifierParser {
           parts.append(.variable(varName))
         }
         else {
-          throw parseError("could not parse SQL qualifier variable?!")
+          throw parseError(.expectedVariableName)
         }
       }
       else {
@@ -726,18 +745,18 @@ public struct QualifierParser {
     guard string[idx] == "(" else { return nil }
     
     guard skipSpaces() else {
-      throw parseError("expected class cast identifier after parenthesis!")
+      throw parseError(.expectedCastType)
     }
     
     guard let castClass = parseIdentifier(onlyBreakOnSpace: false /* on all */)
      else {
-      throw parseError("expected class cast identifier after parenthesis!")
+      throw parseError(.expectedCastType)
      }
     guard skipSpaces() else {
-      throw parseError("expected closing parenthesis after class cast!")
+      throw parseError(.missingClosingParenthesis)
     }
     guard consumeIfMatch(")") else {
-      throw parseError("expected closing parenthesis after class cast!")
+      throw parseError(.missingClosingParenthesis)
     }
     
     return castClass
@@ -763,7 +782,7 @@ public struct QualifierParser {
   {
     let castClass = allowCast ? try parseCast() : nil
     guard idx < string.endIndex else {
-      throw parseError("expected value after class cast")
+      throw parseError(.expectedCastValue)
     }
     let v : Constant?
     
@@ -790,7 +809,7 @@ public struct QualifierParser {
     }
     else if match("(") {
       /* a plist array after an IN (otherwise a CAST is handled above!) */
-      throw parseError("plist array values after IN are not yet supported!")
+      throw parseError(.unsupported("list values after IN"))
     }
     else if consumeIfMatch(TOK_NULL) {
       return nil // do not apply casts for nil
@@ -845,7 +864,7 @@ public struct QualifierParser {
     let startPos = pos
     guard startPos != string.endIndex else {
       idx = startPos
-      throw parseError("quoted string not closed (expected '\(quoteChar)')")
+      throw parseError(.unclosedString(quote: quoteChar))
     }
     
     var containsEscaped = false
@@ -857,7 +876,7 @@ public struct QualifierParser {
         pos = string.index(after: pos) /* skip following char */
         if pos == string.endIndex {
           idx = pos
-          throw parseError("escape in quoted string not finished!")
+          throw parseError(.unfinishedEscape)
         }
       }
       pos = string.index(after: pos)
@@ -865,7 +884,7 @@ public struct QualifierParser {
     
     if pos == string.endIndex { /* syntax error, quote not closed */
       idx = pos
-      throw parseError("quoted string not closed (expected '\(quoteChar)')")
+      throw parseError(.unclosedString(quote: quoteChar))
     }
     
     idx = string.index(after: pos) /* skip closing quote, consume */
@@ -874,11 +893,29 @@ public struct QualifierParser {
       return ""
     }
     
-    if containsEscaped {
-      // TODO: implement unescaping in quoted strings
-      log.error("unescaping not implemented!")
+    guard containsEscaped else { return String(string[startPos..<pos]) }
+
+    // Unescape
+    var s = ""
+    var p = startPos
+    while p < pos {
+      let c = string[p]
+      p = string.index(after: p)
+      guard c == "\\", p < pos else { s.append(c); continue }
+      
+      switch string[p] { // char after the \
+        case "'"  : s.append("'")
+        case "\"" : s.append("\"")
+        case "\\" : s.append("\\")
+        case "n"  : s.append("\n")
+        case "r"  : s.append("\r")
+        case "t"  : s.append("\t")
+        default   : // do not silently change e.g. a JSON `\u00e4`
+          throw parseError(.unsupportedEscape(string[p]))
+      }
+      p = string.index(after: p)
     }
-    return String(string[startPos..<pos])
+    return s
   }
  
   enum Number {
@@ -902,23 +939,24 @@ public struct QualifierParser {
     
     if numstr.contains(".") {
       guard let v = Double(numstr) else {
-        throw parseError("failed to parse number: '" + numstr + "'")
+        throw parseError(.invalidNumber(String(numstr)))
       }
       return Number.Double(v)
     }
     else {
       guard let v = Int(numstr) else {
-        throw parseError("failed to parse number: '" + numstr + "'")
+        throw parseError(.invalidNumber(String(numstr)))
       }
       return Number.Int(v)
     }
   }
   
-  private func parseError(_ reason: String) -> ParserError {
+  private func parseError(_ reason: ParserError.Reason) -> ParserError {
     return .invalidSyntax(
-      reason: reason,
-      position: string.distance(from: string.startIndex, to: idx),
-      string: string)
+      reason   : reason,
+      position : string.distance(from: string.startIndex, to: idx),
+      string   : string
+    )
   }
  
   /* core parsing */
@@ -1044,4 +1082,41 @@ extension String {
     return toGo == 0
   }
   
+}
+
+extension QualifierParser.ParserError.Reason: CustomStringConvertible {
+
+  public var description: String {
+    switch self {
+      case .expectedQualifier(.none) : return "expected qualifier"
+      case .expectedQualifier(.some(let token)):
+        return "expected qualifier after \(token)"
+      case .unexpectedTrailingInput  : return "unexpected trailing input"
+      case .expectedValue(let operation, let key):
+        return "expected value or key after key and operation "
+             + "(op=\(operation), key=\(key))"
+      case .expectedVariableName     : return "expected variable name after '$'"
+      case .missingClosingParenthesis: return "missing closing parenthesis"
+      case .expectedCompoundOperator:
+        return "expected compound operator (AND, OR)"
+      case .unknownCompoundOperator(let op):
+        return "unknown compound operator: \(op)"
+      case .expectedCastType  : return "expected type of cast after parenthesis"
+      case .expectedCastValue : return "expected value after cast"
+      case .unclosedString(let quote):
+        return "quoted string not closed (expected '\(quote)')"
+      case .unfinishedEscape  : return "escape in quoted string not finished"
+      case .unsupportedEscape(let c):
+        return "unsupported escape in string: \\\(c)"
+      case .invalidNumber(let s): return "failed to parse number: '\(s)'"
+      case .missingFormatSpecification:
+        return "missing format specification after '%'"
+      case .unknownFormatSpecification(let spec):
+        return "unknown format specification: \(spec)"
+      case .missingArgument: return "more format patterns than arguments"
+      case .missingKeyArgument:
+        return "argument for %K pattern is nil, needs to be a key"
+      case .unsupported(let what): return "not yet supported: \(what)"
+    }
+  }
 }

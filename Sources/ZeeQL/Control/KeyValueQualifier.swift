@@ -183,7 +183,7 @@ public struct KeyValueQualifier : Qualifier, Equatable {
       default: break
     }
     
-    ms += " \(operation.stringRepresentation) "
+    ms += " \(operation.stringRepresentation)"
     
     guard let value = value else {
       ms += " NULL"
@@ -200,8 +200,8 @@ public struct KeyValueQualifier : Qualifier, Equatable {
       ms += v ? " true" : " false"
     }
     else if let v = value as? String {
-      // TODO: This is just for printing, so I guess that's fine.
-      let s = v.replacingOccurrences(of: "'", with: "\\'")
+      let s = v.replacingOccurrences(of: "\\", with: "\\\\")
+               .replacingOccurrences(of: "'",  with: "\\'")
       ms += " '\(s)'"
     }
     else if let v = value as? any BinaryInteger {
