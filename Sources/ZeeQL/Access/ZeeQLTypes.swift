@@ -125,6 +125,7 @@ public enum ZeeQLTypes {
       if uType.hasPrefix("NUMERIC")   { return Optional<Decimal>.self }
       if uType.hasPrefix("BPCHAR")    { return Optional<String> .self }
       if uType.hasPrefix("UUID")      { return Optional<UUID>   .self }
+      if uType.hasPrefix("JSON")      { return Optional<Data>   .self }
     }
     else {
       if uType.hasPrefix("VARCHAR")   { return String .self }
@@ -140,6 +141,7 @@ public enum ZeeQLTypes {
       if uType.hasPrefix("NUMERIC")   { return Decimal.self }
       if uType.hasPrefix("BPCHAR")    { return String .self }
       if uType.hasPrefix("UUID")      { return UUID   .self }
+      if uType.hasPrefix("JSON")      { return Data   .self }
     }
     /* TBD: is there a calendar date? :-)
     if uType.hasPrefix("TIMESTAMP WITH") { return CalendarDate.self }
